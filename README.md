@@ -2,7 +2,7 @@
 
 Get dropped on a random Wikipedia article, then race to a target page using only the links inside articles, in as few clicks as possible.
 
-**Play:** https://YOUR-USERNAME.github.io/wikirace/
+**Play:** https://nbdy148-sys.github.io/wikirace/
 
 ## How to play
 
