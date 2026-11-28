@@ -1,44 +1,522 @@
-# 🧭 WikiRace
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WikiRace</title>
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1b1b1f; --muted:#6b6b76; --line:#e3e1da;
+  --accent:#2f5bea; --accent-ink:#fff; --good:#1c8a4b; --bad:#c23b3b; --warn:#b7791f;
+  --link:#2a5bd7; --linkbg:rgba(47,91,234,.08);
+  --shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#121317; --panel:#1b1d23; --ink:#ececf1; --muted:#9a9aa8; --line:#2c2f38;
+    --accent:#6f8cff; --accent-ink:#0b0d14; --good:#4cc582; --bad:#ef7a7a; --warn:#e3b05a;
+    --link:#8fa8ff; --linkbg:rgba(111,140,255,.14);
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--panel);padding:.55rem 1rem;border-radius:10px;font-weight:600}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.small{padding:.35rem .7rem;font-size:.85rem;border-radius:8px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.hidden{display:none!important}
 
-Get dropped on a random Wikipedia article, then race to a target page using only the links inside articles, in as few clicks as possible.
+/* ---------- menu / overlays ---------- */
+.overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:1rem;background:var(--bg);overflow:auto}
+.overlay.dim{background:rgba(10,10,14,.55);backdrop-filter:blur(3px)}
+.card{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:1.75rem;box-shadow:var(--shadow)}
+.card h1{margin:0 0 .25rem;font-size:2rem;letter-spacing:-.02em}
+.card p{margin:.25rem 0 1rem;color:var(--muted)}
+.diffs{display:grid;gap:.6rem;margin:1.2rem 0}
+.diff{display:flex;align-items:center;gap:.9rem;text-align:left;width:100%;padding:.9rem 1rem;border-radius:12px;border:2px solid var(--line);background:transparent}
+.diff:hover{border-color:var(--accent)}
+.diff[aria-pressed="true"]{border-color:var(--accent);background:var(--linkbg)}
+.diff .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.diff b{display:block}
+.diff span.d{display:block;color:var(--muted);font-size:.88rem}
+.diff .best{margin-left:auto;font-size:.8rem;color:var(--muted);white-space:nowrap;text-align:right}
+.rules{margin:1rem 0 0;padding-left:1.1rem;color:var(--muted);font-size:.9rem}
+.rules li{margin:.15rem 0}
 
-**Play:** https://nbdy148-sys.github.io/wikirace/
+/* ---------- game layout ---------- */
+#game{display:flex;flex-direction:column;height:100%}
+.bar{background:var(--panel);border-bottom:1px solid var(--line);padding:.6rem 1rem;display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center}
+.target{display:flex;align-items:center;gap:.6rem;min-width:0;flex:1 1 280px}
+.target .lbl{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.target .name{font-weight:700;font-size:1.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.target .flag{font-size:1.4rem}
+.stat{display:flex;flex-direction:column;align-items:center;min-width:60px}
+.stat .v{font-variant-numeric:tabular-nums;font-weight:700;font-size:1.25rem;line-height:1.1}
+.stat .l{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.actions{display:flex;gap:.4rem}
+.hint{padding:.45rem 1rem;font-size:.88rem;color:var(--muted);background:var(--bg);border-bottom:1px solid var(--line)}
+.trail{display:flex;gap:.35rem;align-items:center;overflow-x:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--bg);scrollbar-width:thin;white-space:nowrap}
+.trail .chip{font-size:.8rem;padding:.12rem .55rem;border-radius:999px;background:var(--panel);border:1px solid var(--line);flex:none}
+.trail .chip.cur{border-color:var(--accent);color:var(--accent);font-weight:600}
+.trail .sep{color:var(--muted);font-size:.8rem;flex:none}
+#scroller{flex:1;overflow:auto;position:relative;scroll-behavior:auto}
+.page{max-width:860px;margin:0 auto;padding:1.5rem 1.25rem 4rem}
+.page h1.title{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:2.1rem;margin:.2rem 0 .8rem;border-bottom:1px solid var(--line);padding-bottom:.3rem;line-height:1.2}
+#article{font-size:1rem;overflow-wrap:anywhere}
+#article h2,#article h3,#article h4{font-family:Georgia,serif;font-weight:400;margin:1.4em 0 .4em;line-height:1.25}
+#article h2{font-size:1.5rem;border-bottom:1px solid var(--line);padding-bottom:.2rem}
+#article h3{font-size:1.2rem;font-weight:600}
+#article .mw-heading{display:block}
+#article img{max-width:100%;height:auto}
+#article figure{margin:1rem 0}
+#article figure[typeof~="mw:File/Thumb"],#article .thumb,#article .tright{float:right;clear:right;max-width:260px;margin:.3rem 0 1rem 1.2rem;font-size:.82rem;color:var(--muted);background:var(--panel);border:1px solid var(--line);padding:.4rem;border-radius:6px}
+#article figure[typeof~="mw:File/Thumb"] figcaption{margin-top:.3rem}
+#article table{border-collapse:collapse;max-width:100%;font-size:.88rem;background:var(--panel);border:1px solid var(--line)}
+#article table.infobox{float:right;clear:right;width:290px;margin:0 0 1rem 1.2rem}
+#article td,#article th{border:1px solid var(--line);padding:.25rem .5rem;vertical-align:top}
+#article th{background:rgba(127,127,127,.1)}
+#article .tablewrap{overflow-x:auto;max-width:100%}
+#article ul,#article ol{padding-left:1.4rem}
+#article a.wl{color:var(--link);text-decoration:none;border-radius:3px;cursor:pointer}
+#article a.wl:hover{background:var(--linkbg);text-decoration:underline}
+#article a.dead{color:inherit;text-decoration:none;cursor:default}
+#article a.glow{background:rgba(255,200,0,.35);outline:2px solid #e6a800;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{background:rgba(255,200,0,.1)}}
+#article .mw-parser-output>p:empty{display:none}
+#article::after{content:"";display:block;clear:both}
+@media (max-width:640px){
+  #article table.infobox,#article figure[typeof~="mw:File/Thumb"],#article .thumb,#article .tright{float:none;margin:1rem auto;max-width:100%;width:auto}
+  .page h1.title{font-size:1.6rem}
+}
+#loading{position:absolute;inset:0;background:color-mix(in srgb,var(--bg) 80%,transparent);display:flex;align-items:center;justify-content:center;z-index:5;flex-direction:column;gap:.8rem}
+.spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--accent);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.err{margin:2rem auto;max-width:520px;text-align:center}
+.err p{color:var(--bad)}
 
-## How to play
+/* ---------- win ---------- */
+.result h2{margin:0;font-size:1.7rem}
+.result .sub{color:var(--muted);margin:.2rem 0 1rem}
+.big{display:flex;gap:1rem;margin:1rem 0}
+.big .stat{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:.7rem}
+.big .stat .v{font-size:1.8rem}
+.path{margin:.5rem 0 1rem;padding:0;list-style:none;max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.path li{padding:.4rem .8rem;border-bottom:1px solid var(--line);display:flex;gap:.6rem;font-size:.92rem}
+.path li:last-child{border-bottom:0}
+.path li i{color:var(--muted);font-style:normal;width:1.6rem;text-align:right;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;font-size:.75rem;font-weight:700;padding:.1rem .5rem;border-radius:999px;background:var(--good);color:#fff;margin-left:.4rem;vertical-align:middle}
+.row{display:flex;gap:.6rem;flex-wrap:wrap}
+</style>
+</head>
+<body>
 
-1. Pick a difficulty and press **Start race**.
-2. You land on a random Wikipedia article. Your target is shown at the top.
-3. Click links inside the article text to move between pages. No search box, no URL bar.
-4. Reach the target in as few clicks (and as little time) as you can.
+<!-- Menu -->
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1>🧭 WikiRace</h1>
+    <p>You land on a random Wikipedia article. Reach the target page using only the links inside articles, in as few clicks as possible.</p>
+    <div class="diffs" id="diffs"></div>
+    <div class="row"><button class="btn primary" id="startBtn" style="flex:1">Start race</button></div>
+    <ul class="rules">
+      <li>Only links within article text count. No search box, no URL bar.</li>
+      <li>Every link you follow is one click. The clock pauses while a page loads.</li>
+      <li>Redirects count: if a link lands you on the target, you win.</li>
+    </ul>
+  </div>
+</div>
 
-Every link you follow is one click. The clock pauses while a page loads, and redirects count, so if a link lands you on the target, you win.
+<!-- Game -->
+<div id="game" class="hidden">
+  <div class="bar">
+    <div class="target">
+      <span class="flag">🎯</span>
+      <div style="min-width:0">
+        <div class="lbl">Reach</div>
+        <div class="name" id="targetName">…</div>
+      </div>
+    </div>
+    <div class="stat"><div class="v" id="clicks">0</div><div class="l">Clicks</div></div>
+    <div class="stat"><div class="v" id="time">0:00</div><div class="l">Time</div></div>
+    <div class="actions">
+      <button class="btn small" id="rerollBtn" title="Pick a different random start (only before your first click)">New start</button>
+      <button class="btn small" id="giveUpBtn">Give up</button>
+    </div>
+  </div>
+  <div class="hint" id="hint"></div>
+  <div class="trail" id="trail"></div>
+  <div id="scroller">
+    <div class="page">
+      <h1 class="title" id="pageTitle"></h1>
+      <div id="article"></div>
+    </div>
+    <div id="loading" class="hidden"><div class="spin"></div><div id="loadingText">Loading…</div></div>
+  </div>
+</div>
 
-## Difficulty
+<!-- Result -->
+<div id="result" class="overlay dim hidden">
+  <div class="card result">
+    <h2 id="resTitle"></h2>
+    <div class="sub" id="resSub"></div>
+    <div class="big">
+      <div class="stat"><div class="v" id="resClicks">0</div><div class="l">Clicks</div></div>
+      <div class="stat"><div class="v" id="resTime">0:00</div><div class="l">Time</div></div>
+    </div>
+    <div class="sub" id="resBest"></div>
+    <ol class="path" id="resPath"></ol>
+    <div class="row">
+      <button class="btn primary" id="againBtn">Play again</button>
+      <button class="btn" id="copyBtn">Copy result</button>
+      <button class="btn" id="menuBtn">Change difficulty</button>
+    </div>
+  </div>
+</div>
 
-| Level  | Targets                                        | Help                                                            |
-| ------ | ---------------------------------------------- | --------------------------------------------------------------- |
-| Easy   | Giant hub pages (United States, Europe, Earth) | Target summary shown, target link glows when visible            |
-| Medium | Well-known topics (Banana, Pizza, Chess)       | One-line hint                                                   |
-| Hard   | Specific, lightly linked pages (Kevin Bacon, Quokka, Kazoo) | Title only                                         |
+<script>
+(() => {
+'use strict';
 
-## Features
+/* ============ Config ============ */
+const API = 'https://en.wikipedia.org/w/api.php';
 
-- Live articles from the English Wikipedia API, random start every round
-- Skips disambiguation, "List of…" and near-dead-end start pages
-- Breadcrumb trail while playing, full path on the result screen
-- Best score per difficulty, saved in your browser
-- Copy-to-clipboard result summary
-- Light and dark mode, works on mobile
-- One file, no build step, no dependencies, no backend
+const DIFFICULTIES = {
+  easy:   { label: 'Easy',   color: '#1c8a4b', desc: 'Giant hub pages that almost everything links to. Target summary shown, and the target link glows when it is on the page.',
+            targets: ['United States','World War II','Europe','Earth','France','Germany','India','England','Christmas','English language','Association football','Water','The New York Times','Latin','Catholic Church'] },
+  medium: { label: 'Medium', color: '#b7791f', desc: 'Well-known topics, a few clicks from a hub. One-line hint about the target.',
+            targets: ['Banana','Pizza','Coffee','Eiffel Tower','Albert Einstein','Elvis Presley','Mount Everest','Violin','Chess','Bitcoin','Olympic Games','Honey','Volcano','Platypus','Leonardo da Vinci'] },
+  hard:   { label: 'Hard',   color: '#c23b3b', desc: 'Specific, lightly linked pages. No hints, just the title.',
+            targets: ['Kevin Bacon','Quokka','Kazoo','Theremin','Tardigrade','Origami',"Rubik's Cube",'Marmite','Pangolin','Bagpipes','Stonehenge','Fjord','Wombat','Hot sauce','Kilimanjaro'] }
+};
 
-## Run it yourself
+const NS_RE = /^(File|Image|Category|Help|Wikipedia|WP|Template|Template talk|Talk|Special|Portal|Draft|User|User talk|Module|Media|MediaWiki|Book|TimedText|Wikipedia talk|Help talk|Category talk|File talk|Portal talk|Draft talk):/i;
 
-Open `index.html` in any modern browser, or host the file on any static host (GitHub Pages, Netlify, Cloudflare Pages, itch.io). It needs an internet connection to reach Wikipedia.
+const REMOVE_SEL = [
+  'style','script','link','meta','.mw-editsection','.navbox','.navbox-styles','.vertical-navbox','.metadata',
+  '.noprint','.reflist','ol.references','.mw-references-wrap','.sistersitebox','.ambox','.hatnote.navigation-not-searchable',
+  'sup.reference','.mw-empty-elt','.shortdescription','.sidebar-navbar','.printfooter','.catlinks','#toc','.toc','.mw-authority-control'
+].join(',');
 
-## Customize
+/* ============ State ============ */
+const S = {
+  diff: 'easy',
+  state: 'menu',            // menu | playing | over
+  start: null,              // title
+  target: null,             // {title, extract}
+  path: [],                 // titles visited, resolved
+  clicks: 0,
+  elapsed: 0,               // ms, excludes loading
+  last: 0,
+  loading: false,
+  token: 0
+};
 
-Edit the `DIFFICULTIES` object at the top of the script to change targets, descriptions or colors.
+/* ============ DOM ============ */
+const $ = id => document.getElementById(id);
+const el = {
+  menu:$('menu'), game:$('game'), result:$('result'), diffs:$('diffs'),
+  targetName:$('targetName'), clicks:$('clicks'), time:$('time'), hint:$('hint'), trail:$('trail'),
+  scroller:$('scroller'), pageTitle:$('pageTitle'), article:$('article'),
+  loading:$('loading'), loadingText:$('loadingText'),
+  rerollBtn:$('rerollBtn')
+};
 
-## Credits
+/* ============ Helpers ============ */
+const fmtTime = ms => { const s = Math.floor(ms/1000); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const norm = t => t.replace(/_/g,' ').trim().toLowerCase();
+function store(key, val){ try{ if(val===undefined) return JSON.parse(localStorage.getItem(key)); localStorage.setItem(key, JSON.stringify(val)); }catch(e){ return null; } }
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 
-Article text and images come from [Wikipedia](https://www.wikipedia.org/) and are available under CC BY-SA and their respective licenses. This project is not affiliated with the Wikimedia Foundation.
+async function api(params){
+  const u = new URL(API);
+  Object.entries({ ...params, format:'json', formatversion:2, origin:'*' }).forEach(([k,v]) => u.searchParams.set(k,v));
+  const r = await fetch(u);
+  if(!r.ok) throw new Error('Wikipedia returned ' + r.status);
+  const j = await r.json();
+  if(j.error) throw new Error(j.error.info || 'Wikipedia API error');
+  return j;
+}
+
+/* ============ Wikipedia ============ */
+async function resolveTarget(title){
+  const j = await api({ action:'query', titles:title, redirects:1, prop:'extracts', exintro:1, explaintext:1, exsentences:2 });
+  const p = j.query && j.query.pages && j.query.pages[0];
+  if(!p || p.missing) throw new Error('Target "' + title + '" not found');
+  return { title: p.title, extract: (p.extract || '').replace(/\s+/g,' ').trim() };
+}
+
+async function randomTitles(){
+  const j = await api({ action:'query', list:'random', rnnamespace:0, rnlimit:10, rnfilterredir:'nonredirects' });
+  return j.query.random.map(r => r.title).filter(t => !/^(List|Lists|Index|Outline) of /i.test(t));
+}
+
+/* Load + clean an article. Returns { title, frag, linkCount, disambig } */
+async function loadArticle(title){
+  const j = await api({ action:'parse', page:title, prop:'text', redirects:1, disableeditsection:1, disablelimitreport:1, disabletoc:1 });
+  const p = j.parse;
+  const doc = new DOMParser().parseFromString(p.text, 'text/html');
+  const root = doc.body;
+  const disambig = !!root.querySelector('.disambigbox,#disambigbox,.dmbox-disambig,.mbox-disambig,[data-mw-disambig]');
+
+  root.querySelectorAll(REMOVE_SEL).forEach(n => n.remove());
+  // drop "References / External links / Notes / Further reading" blocks: nothing playable there
+  root.querySelectorAll('h2').forEach(h => {
+    const id = (h.id || h.textContent || '').toLowerCase().replace(/\s+/g,'_');
+    if(/^(references|external_links|notes|further_reading|citations|bibliography|sources|footnotes)$/.test(id)){
+      const wrap = h.parentElement && h.parentElement.classList.contains('mw-heading') ? h.parentElement : h;
+      let n = wrap.nextElementSibling; wrap.remove();
+      while(n && !(n.matches('h2') || n.querySelector(':scope > h2') || n.classList.contains('mw-heading2'))){ const nx = n.nextElementSibling; n.remove(); n = nx; }
+    }
+  });
+
+  let linkCount = 0;
+  root.querySelectorAll('*').forEach(n => {
+    for(const a of [...n.attributes]) if(/^on/i.test(a.name)) n.removeAttribute(a.name);
+  });
+  root.querySelectorAll('img').forEach(img => {
+    const s = img.getAttribute('src') || '';
+    if(s.startsWith('//')) img.setAttribute('src', 'https:' + s);
+    img.removeAttribute('srcset'); img.setAttribute('loading','lazy');
+  });
+  root.querySelectorAll('table').forEach(t => {
+    if(t.classList.contains('infobox')) return;
+    const w = doc.createElement('div'); w.className = 'tablewrap'; t.replaceWith(w); w.appendChild(t);
+  });
+  root.querySelectorAll('a').forEach(a => {
+    const href = a.getAttribute('href') || '';
+    a.removeAttribute('target'); a.removeAttribute('title'); a.removeAttribute('rel');
+    if(href.startsWith('#')){ a.classList.add('anchor'); return; }
+    if(href.startsWith('/wiki/') && !a.classList.contains('new')){
+      let t = href.slice(6).split('#')[0];
+      try{ t = decodeURIComponent(t); }catch(e){}
+      t = t.replace(/_/g,' ');
+      if(t && !NS_RE.test(t)){
+        a.setAttribute('href','#'); a.dataset.title = t; a.classList.add('wl'); linkCount++;
+        return;
+      }
+    }
+    a.removeAttribute('href'); a.classList.add('dead');
+  });
+
+  return { title: p.title, nodes: [...root.childNodes], linkCount, disambig };
+}
+
+/* ============ Game flow ============ */
+function setLoading(on, text){
+  S.loading = on;
+  el.loading.classList.toggle('hidden', !on);
+  if(text) el.loadingText.textContent = text;
+}
+
+function show(which){
+  el.menu.classList.toggle('hidden', which !== 'menu');
+  el.game.classList.toggle('hidden', which === 'menu');
+  el.result.classList.toggle('hidden', which !== 'over');
+}
+
+function renderHint(){
+  const t = S.target; if(!t) return;
+  let h = '';
+  if(S.diff === 'easy') h = '💡 ' + (t.extract || 'No summary available.');
+  else if(S.diff === 'medium') h = '💡 ' + ((t.extract || '').split(/(?<=[.!?])\s/)[0] || 'No hint available.');
+  el.hint.textContent = h;
+  el.hint.classList.toggle('hidden', !h);
+}
+
+function renderTrail(){
+  el.trail.innerHTML = S.path.map((t,i) =>
+    (i ? '<span class="sep">›</span>' : '') + '<span class="chip' + (i === S.path.length-1 ? ' cur' : '') + '">' + esc(t) + '</span>'
+  ).join('');
+  el.trail.scrollLeft = el.trail.scrollWidth;
+}
+
+function renderHud(){
+  el.clicks.textContent = S.clicks;
+  el.time.textContent = fmtTime(S.elapsed);
+  el.rerollBtn.disabled = S.clicks > 0;
+}
+
+function showError(msg, retry){
+  el.pageTitle.textContent = 'Something went wrong';
+  el.article.innerHTML = '<div class="err"><p>' + esc(msg) + '</p><button class="btn primary" id="retryBtn">Try again</button></div>';
+  $('retryBtn').onclick = retry;
+}
+
+async function newGame(){
+  const my = ++S.token;
+  S.state = 'playing'; S.clicks = 0; S.elapsed = 0; S.path = []; S.last = performance.now();
+  show('game'); renderHud();
+  el.article.innerHTML = ''; el.pageTitle.textContent = '';
+  el.trail.innerHTML = ''; el.hint.textContent = '';
+  setLoading(true, 'Choosing your route…');
+  try{
+    // target
+    const cfg = DIFFICULTIES[S.diff];
+    S.target = await resolveTarget(pick(cfg.targets));
+    if(my !== S.token) return;
+    el.targetName.textContent = S.target.title;
+    renderHint();
+    await pickStart(my);
+  }catch(e){
+    if(my !== S.token) return;
+    setLoading(false);
+    showError('Could not reach Wikipedia (' + e.message + '). Check your connection.', newGame);
+  }
+}
+
+async function pickStart(my){
+  setLoading(true, 'Dropping you onto a random article…');
+  for(let attempt = 0; attempt < 6; attempt++){
+    const titles = await randomTitles();
+    if(my !== S.token) return;
+    for(const t of titles){
+      if(norm(t) === norm(S.target.title)) continue;
+      let a;
+      try{ a = await loadArticle(t); }catch(e){ continue; }
+      if(my !== S.token) return;
+      if(a.disambig || a.linkCount < 10 || norm(a.title) === norm(S.target.title)) continue;
+      S.start = a.title; S.path = [a.title];
+      showArticle(a);
+      S.last = performance.now(); setLoading(false);
+      renderTrail(); renderHud();
+      return;
+    }
+  }
+  throw new Error('Could not find a suitable starting article');
+}
+
+function showArticle(a){
+  el.pageTitle.textContent = a.title;
+  el.article.replaceChildren(...a.nodes.map(n => document.importNode(n, true)));
+  el.scroller.scrollTop = 0;
+  if(S.diff === 'easy'){
+    const tn = norm(S.target.title);
+    el.article.querySelectorAll('a.wl').forEach(a => { if(norm(a.dataset.title) === tn) a.classList.add('glow'); });
+  }
+}
+
+async function follow(title){
+  if(S.loading || S.state !== 'playing') return;
+  const my = ++S.token;
+  setLoading(true, 'Loading ' + title + '…');
+  tickPause();
+  try{
+    const a = await loadArticle(title);
+    if(my !== S.token) return;
+    S.clicks++; S.path.push(a.title);
+    showArticle(a);
+    renderTrail(); renderHud();
+    setLoading(false);
+    S.last = performance.now();
+    if(norm(a.title) === norm(S.target.title)) finish(true);
+  }catch(e){
+    if(my !== S.token) return;
+    setLoading(false); S.last = performance.now();
+    toast('Could not load "' + title + '". Try another link.');
+  }
+}
+
+let toastTimer;
+function toast(msg){
+  let t = $('toast');
+  if(!t){ t = document.createElement('div'); t.id = 'toast';
+    t.style.cssText = 'position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:10px;z-index:99;font-size:.9rem;box-shadow:var(--shadow)';
+    document.body.appendChild(t); }
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 2800);
+}
+
+/* timer: accumulates only while playing and not loading */
+function tickPause(){ /* flush time up to now before pausing */
+  if(S.state === 'playing' && S.last){ S.elapsed += performance.now() - S.last; S.last = 0; }
+}
+setInterval(() => {
+  if(S.state !== 'playing' || S.loading || !S.last) return;
+  const now = performance.now();
+  S.elapsed += now - S.last; S.last = now;
+  el.time.textContent = fmtTime(S.elapsed);
+}, 250);
+
+/* ============ Finish ============ */
+function betterThan(a, b){ return !b || a.clicks < b.clicks || (a.clicks === b.clicks && a.time < b.time); }
+
+function finish(won){
+  tickPause();
+  S.state = 'over';
+  const cfg = DIFFICULTIES[S.diff];
+  const key = 'wikirace.best.' + S.diff;
+  const prev = store(key);
+  const cur = { clicks:S.clicks, time:Math.round(S.elapsed) };
+  let isBest = false;
+  if(won && betterThan(cur, prev)){ store(key, cur); isBest = true; }
+
+  $('resTitle').innerHTML = won ? '🎉 You made it!' + (isBest ? '<span class="badge">New best</span>' : '') : 'Race over';
+  $('resSub').textContent = (won ? 'Reached ' : 'Target was ') + S.target.title + ' · ' + cfg.label;
+  $('resClicks').textContent = S.clicks;
+  $('resTime').textContent = fmtTime(S.elapsed);
+  const best = store(key);
+  $('resBest').textContent = best ? 'Best on ' + cfg.label + ': ' + best.clicks + ' clicks in ' + fmtTime(best.time) : '';
+  $('resPath').innerHTML = S.path.map((t,i) => '<li><i>' + i + '</i><span>' + esc(t) + '</span></li>').join('');
+  show('over');
+  el.game.classList.remove('hidden');
+  renderDiffs();
+}
+
+function resultText(){
+  return '🧭 WikiRace (' + DIFFICULTIES[S.diff].label + ')\n' + S.start + ' → ' + S.target.title +
+         '\n' + S.clicks + ' clicks · ' + fmtTime(S.elapsed) + '\n' + S.path.join(' › ');
+}
+
+/* ============ Menu ============ */
+function renderDiffs(){
+  el.diffs.innerHTML = '';
+  for(const [k,c] of Object.entries(DIFFICULTIES)){
+    const b = store('wikirace.best.' + k);
+    const btn = document.createElement('button');
+    btn.className = 'diff'; btn.setAttribute('aria-pressed', S.diff === k);
+    btn.innerHTML = '<span class="dot" style="background:' + c.color + '"></span><div><b>' + c.label + '</b><span class="d">' + esc(c.desc) + '</span></div>' +
+      '<span class="best">' + (b ? 'Best<br>' + b.clicks + ' clicks' : '') + '</span>';
+    btn.onclick = () => { S.diff = k; renderDiffs(); };
+    el.diffs.appendChild(btn);
+  }
+}
+
+/* ============ Events ============ */
+el.article.addEventListener('click', e => {
+  const a = e.target.closest('a');
+  if(!a) return;
+  e.preventDefault();
+  if(a.classList.contains('wl')) follow(a.dataset.title);
+  else if(a.classList.contains('anchor')){
+    const id = decodeURIComponent((a.getAttribute('href') || '').slice(1));
+    const t = id && document.getElementById(id);
+    if(t) t.scrollIntoView();
+  }
+});
+
+$('startBtn').onclick = newGame;
+$('againBtn').onclick = newGame;
+$('menuBtn').onclick = () => { S.state = 'menu'; S.token++; renderDiffs(); show('menu'); };
+$('rerollBtn').onclick = () => { if(S.clicks === 0 && S.state === 'playing'){ const my = ++S.token; S.elapsed = 0;
+  pickStart(my).catch(e => { setLoading(false); showError(e.message, newGame); }); } };
+$('giveUpBtn').onclick = () => { if(S.state === 'playing') finish(false); };
+$('copyBtn').onclick = async () => {
+  const txt = resultText();
+  try{ await navigator.clipboard.writeText(txt); toast('Result copied'); }
+  catch(e){
+    const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast('Result copied'); }catch(_){ toast('Copy failed'); }
+    ta.remove();
+  }
+};
+
+renderDiffs();
+})();
+</script>
+</body>
+</html>
